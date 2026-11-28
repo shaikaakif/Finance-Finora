@@ -39,9 +39,13 @@ def is_authorized(update: Update, config: Config) -> bool:
 
 async def _deny(update: Update) -> None:
     if update.effective_chat and update.effective_chat.type == "private":
+        user = update.effective_user
         with contextlib.suppress(TelegramError):
             await update.effective_chat.send_message(
-                "This is a private financial assistant."
+                "🔒 This is a private financial assistant.\n\n"
+                f"Your Telegram user ID: {user.id if user else 'unknown'}\n"
+                "Add it to TELEGRAM_ALLOWED_USER_IDS in .env, restart Finora, "
+                "and send /start again."
             )
 
 

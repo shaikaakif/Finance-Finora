@@ -42,12 +42,12 @@ def test_periods_are_explicit():
 def test_config_validation_catches_missing_secrets(tmp_path):
     from tests.conftest import make_config
     cfg = make_config(tmp_path)
-    errors, _ = cfg.validate()
-    assert any("DEEPSEEK_API_KEY" in error for error in errors)
+    errors, warnings = cfg.validate()
+    assert any("DEEPSEEK_API_KEY" in warning for warning in warnings)
     bad = make_config(tmp_path, telegram_bot_token="not-a-token", allowed_user_ids=frozenset())
-    errors, _ = bad.validate()
+    errors, warnings = bad.validate()
     assert any("TELEGRAM_BOT_TOKEN" in error for error in errors)
-    assert any("TELEGRAM_ALLOWED_USER_IDS" in error for error in errors)
+    assert any("TELEGRAM_ALLOWED_USER_IDS" in warning for warning in warnings)
 
 
 def test_cost_is_only_estimated_when_prices_exist(tmp_path):

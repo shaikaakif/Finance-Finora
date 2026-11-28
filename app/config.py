@@ -146,9 +146,15 @@ class Config:
                 "<bot id>:<35-character secret>; copy it again from @BotFather."
             )
         if not self.deepseek_configured:
-            errors.append("DEEPSEEK_API_KEY is missing or still a placeholder.")
+            warnings.append(
+                "DEEPSEEK_API_KEY is missing or still a placeholder; AI chat and "
+                "AI extraction are disabled, commands and deterministic parsing still work."
+            )
         if not self.allowed_user_ids:
-            errors.append("TELEGRAM_ALLOWED_USER_IDS must contain at least one numeric Telegram user ID.")
+            warnings.append(
+                "TELEGRAM_ALLOWED_USER_IDS is empty; every user is denied. "
+                "Message the bot to see your ID, then add it to .env."
+            )
         if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", self.daily_report_time):
             errors.append("DAILY_REPORT_TIME must be HH:MM in 24-hour local time.")
         if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", self.monthly_reminder_time):
