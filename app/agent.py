@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from . import files
+from . import files, fx
 from .compaction import Compactor, CompactionError
 from .config import Config
 from .context import ContextEngine
@@ -21,7 +21,7 @@ from .extract import extract_transaction, might_be_transaction
 from .intents import classify
 from .money import fmt, money, parse_amount
 from .parser import ParsedTransaction, parse
-from .reports import daily_text, period_text
+from .reports import daily_text, period_text, table_text
 from .service import FinanceService
 
 log = logging.getLogger(__name__)
@@ -40,6 +40,7 @@ class AgentReply:
     file: files.FileResult | None = None
     reaction: str | None = None
     silent: bool = False
+    parse_mode: str | None = None
 
 
 class FinoraAgent:
@@ -147,9 +148,12 @@ class FinoraAgent:
             ))
 
         if intent.name == "file":
-            return await self._file(intent.period or resolve_period("this month", self.config.timezone),
-                                    str(intent.payload.get("format")),
-                                    str(intent.payload.get("kind")))
+            return await self._file(
+                intent.period or resolve_period("this month", self.config.timezone),
+                str(intent.payload.get("format")),
+                str(intent.payload.get("kind")),
+                str(intent.payload.get("style") or "standard"),
+            )
         if intent.name == "set_budget":
             if not intent.value:
                 self.db.set_pending(chat_id, "budget_category",
@@ -214,7 +218,7 @@ class FinoraAgent:
 
         if intent.name == "report":
             period = intent.period or resolve_period("this month", self.config.timezone)
-            return self._report(period)
+            return self._report(period, table=bool(intent.payload.get("table")))
 
         if intent.name in {"advice", "chat"}:
             parsed = await self._ai_extract(text) if might_be_transaction(text) else None
@@ -227,6 +231,7 @@ class FinoraAgent:
     # ------------------------------------------------------------- financial
     def _record(self, chat_id: int, parsed: ParsedTransaction,
                 allow_duplicate: bool = False) -> AgentReply:
+        parsed = self._to_inr(parsed)
         if not parsed.amount or money(parsed.amount) <= 0:
             parsed.missing = list(dict.fromkeys((parsed.missing or []) + ["amount"]))
             self.db.set_pending(chat_id, "clarify_amount", _payload(parsed),
@@ -266,8 +271,27 @@ class FinoraAgent:
             )
         return AgentReply(result.text)
 
-    def _report(self, period: Period) -> AgentReply:
+    def _to_inr(self, parsed: ParsedTransaction) -> ParsedTransaction:
+        code = (parsed.currency or "").upper()
+        if not code or code == self.config.currency.upper() or not parsed.amount:
+            return parsed
+        converted = fx.convert(money(parsed.amount), code, self.config.data_dir)
+        if converted is None:
+            return parsed
+        inr_amount, rate = converted
+        parsed.description = (
+            f"{code} {parsed.amount.normalize():f} at {rate:.2f} · {parsed.description}"
+        )[:140]
+        parsed.amount = inr_amount
+        parsed.currency = None
+        return parsed
+
+    def _report(self, period: Period, table: bool = False) -> AgentReply:
         title = None
+        if table:
+            text = table_text(self.db, period, self.config.currency, title)
+            actions = [Action("📄 PDF", f"file:pdf:report:{period.start}:{period.end}")]
+            return AgentReply(text, actions=actions, parse_mode="HTML")
         if period.days == 1:
             text = daily_text(self.db, self.config.currency, period.start, self.config.timezone)
         else:
@@ -282,11 +306,12 @@ class FinoraAgent:
             actions.append(Action("📈 This month", "report:month"))
         return AgentReply(text, actions=actions)
 
-    async def _file(self, period: Period, fmt: str, kind: str) -> AgentReply:
+    async def _file(self, period: Period, fmt: str, kind: str,
+                    style: str = "standard") -> AgentReply:
         # File creation is deterministic and blocking CPU/disk work.
         try:
             result = await asyncio.to_thread(
-                files.generate, self.db, self.config, fmt, kind, period
+                files.generate, self.db, self.config, fmt, kind, period, style
             )
         except files.FileError as exc:
             return AgentReply(f"⚠️ {exc}")
@@ -589,6 +614,7 @@ def _from_payload(payload: dict[str, Any]) -> ParsedTransaction | None:
             when=date.fromisoformat(payload["when"]) if payload.get("when") else None,
             time=payload.get("time"),
             merchant=payload.get("merchant"),
+            currency=payload.get("currency"),
             missing=list(dict.fromkeys(missing)),
         )
     except Exception:

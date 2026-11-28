@@ -28,8 +28,10 @@ Linux or WSL: run `bash deploy/deploy.sh`, edit `.env`, then `./run.sh`.
 - Multiple accounts with calculated balances, opening balances and reconciliation.
 - Editing, deletion and undo with a full audit trail.
 - Duplicate detection before a questionable record is saved.
-- Daily report at 23:59 local time with restart-safe catch-up.
-- On-demand weekly, monthly and custom-period reports.
+- Daily report at 23:59 local time with restart-safe catch-up, sent as text plus a PDF.
+- On-demand weekly, monthly and custom-period reports, in prose or a monospace table.
+- Foreign-currency entries (dollars, euros, dirhams and more) converted to INR at an approximate daily rate, with the original amount kept in the description.
+- PDF styling on request: colourful headers, tables only, or minimal.
 - Budgets by category with usage alerts, and savings goals kept separate from real money.
 - PDF, CSV, XLSX, DOCX, Markdown and TXT generation, delivered through Telegram.
 - General financial education and spending observations based on recorded data.
@@ -126,7 +128,7 @@ Finora answers common requests deterministically without calling the AI: recordi
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-52 tests cover money and date parsing, transaction capture, balances, transfers, refunds, adjustments, audit history, duplicate handling, reports, budgets, goals, PDF/CSV/XLSX/DOCX generation, context budgets, compaction, AI extraction validation, authorization, message splitting, scheduling, catch-up and duplicate prevention.
+57 tests cover money and date parsing, transaction capture, foreign-currency conversion, balances, transfers, refunds, adjustments, audit history, duplicate handling, reports, budgets, goals, PDF/CSV/XLSX/DOCX generation, context budgets, compaction, AI extraction validation, authorization, message splitting, scheduling, catch-up and duplicate prevention.
 
 ## Security
 

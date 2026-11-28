@@ -23,7 +23,7 @@ class Intent:
 
 REPORT_WORDS = re.compile(
     r"\b(report|summary|summarise|summarize|overview|breakdown|how much|spending|spent|"
-    r"expenses|income|earned|analyse|analyze|compare)\b",
+    r"expenses|income|earned|analyse|analyze|compare|tables?|tabular)\b",
     re.IGNORECASE,
 )
 ADVICE_WORDS = re.compile(
@@ -70,7 +70,7 @@ def classify(text: str, tz_name: str, accounts: list[dict[str, Any]]) -> Intent:
 
     # File generation wins over report wording ("create a PDF of November").
     fmt = _fmt(raw)
-    if fmt and re.search(r"\b(create|generate|export|send|make|download|give)\b", lower):
+    if fmt and re.search(r"\b(create|generate|export|send|make|download|give|want)\b", lower):
         period = resolve_period(raw, tz_name, default="month")
         is_report = fmt in {"pdf", "docx", "md", "txt"} and (
             "transaction" not in lower or "report" in lower
@@ -78,7 +78,8 @@ def classify(text: str, tz_name: str, accounts: list[dict[str, Any]]) -> Intent:
         return Intent(
             "file",
             period=period,
-            payload={"format": fmt, "kind": "report" if is_report else "transactions"},
+            payload={"format": fmt, "kind": "report" if is_report else "transactions",
+                     "style": _style(lower)},
         )
 
     if re.search(r"\bbudget", lower):
@@ -140,9 +141,21 @@ def classify(text: str, tz_name: str, accounts: list[dict[str, Any]]) -> Intent:
 
     if REPORT_WORDS.search(lower):
         period = resolve_period(raw, tz_name, default="month")
-        return Intent("report", period=period)
+        table = bool(re.search(r"\btables?\b|\btabular\b", lower))
+        return Intent("report", period=period, payload={"table": table})
 
     return Intent("chat")
+
+
+def _style(lower: str) -> str:
+    if re.search(r"\b(?:only|just)\s+tables?\b|\btables?\s+only\b|\bno\s+(?:text|prose|charts?)\b"
+                 r"|\bless\s+text\b|\bnot?\s+(?:a\s+)?lot\s+of\s+text\b", lower):
+        return "tables"
+    if re.search(r"\b(colou?rful|colou?red|vibrant|bright)\b", lower):
+        return "color"
+    if re.search(r"\b(minimal|plain|simple|clean)\b", lower):
+        return "minimal"
+    return "standard"
 
 
 def _after(text: str, marker: str) -> str:

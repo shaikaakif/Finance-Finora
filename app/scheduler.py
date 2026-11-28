@@ -12,8 +12,9 @@ from telegram.error import TelegramError
 
 from .config import Config
 from .db import Database
+from . import files, fx
 from .reports import daily_text
-from .dates import now_local, tzinfo
+from .dates import Period, now_local, tzinfo
 from .telegram_bot import split_message
 
 log = logging.getLogger(__name__)
@@ -42,6 +43,7 @@ class Scheduler:
         self._task: asyncio.Task | None = None
         self._chat_id = sorted(config.allowed_user_ids)[0] if config.allowed_user_ids else None
         self._stopping = False
+        self._fx_day: date | None = None
 
     def start(self) -> None:
         if self._task is None or self._task.done():
@@ -74,6 +76,9 @@ class Scheduler:
         if self._chat_id is None:
             return
         now = now or now_local(self.config.timezone)
+        if self.config.fx_refresh and self._fx_day != now.date():
+            self._fx_day = now.date()
+            await asyncio.to_thread(fx.refresh, self.config.data_dir)
         await self._daily(now)
         if self.config.monthly_reminder:
             await self._monthly_reminder(now)
@@ -91,10 +96,26 @@ class Scheduler:
         text = daily_text(self.db, self.config.currency, day, self.config.timezone)
         try:
             await self._send(text)
+            await self._send_pdf(due)
             log.info("Daily report delivered for %s", day)
         except Exception:
             self.db.delete_report_run("daily", day, day)
             log.exception("Daily report delivery failed; claim released for retry.")
+
+    async def _send_pdf(self, day: date) -> None:
+        try:
+            result = await asyncio.to_thread(
+                files.generate, self.db, self.config, "pdf", "report",
+                Period(day, day, "Today"),
+            )
+            with result.path.open("rb") as handle:
+                await self.bot.send_document(
+                    chat_id=self._chat_id, document=handle,
+                    filename=result.path.name, caption="📄 Today's report as PDF",
+                    write_timeout=120,
+                )
+        except Exception:
+            log.exception("Daily PDF failed; the text report was already sent.")
 
     async def _monthly_reminder(self, now: datetime) -> None:
         last_day = (now.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)

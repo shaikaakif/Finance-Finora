@@ -75,15 +75,17 @@ def validate_file(path: Path, fmt: str) -> None:
         raise FileError(f"Generated {fmt.upper()} is not valid.")
 
 
-def generate(db: Database, config: Config, fmt: str, kind: str, period: Period) -> FileResult:
+def generate(db: Database, config: Config, fmt: str, kind: str, period: Period,
+             style: str = "standard") -> FileResult:
     fmt = (fmt or "").lower().strip(".")
     kind = kind if kind in SUPPORTED else "report"
     if fmt not in FORMATS or fmt not in SUPPORTED[kind]:
         raise FileError(f"Unsupported file format: {fmt.upper() or 'unknown'}.")
+    style = style if style in {"standard", "color", "tables", "minimal"} else "standard"
     path = output_path(config, kind, fmt, period)
     if kind == "report":
         if fmt == "pdf":
-            _pdf_report(db, config, period, path)
+            _pdf_report(db, config, period, path, style)
         elif fmt == "docx":
             _docx_report(db, config, period, path)
         elif fmt == "csv":
@@ -208,7 +210,8 @@ def _register_pdf_fonts() -> tuple[str, str, bool]:
     return "Helvetica", "Helvetica-Bold", False
 
 
-def _pdf_report(db: Database, config: Config, period: Period, path: Path) -> None:
+def _pdf_report(db: Database, config: Config, period: Period, path: Path,
+                style: str = "standard") -> None:
     from reportlab.lib import colors
     from reportlab.lib.enums import TA_LEFT
     from reportlab.lib.pagesizes import A4
@@ -226,6 +229,11 @@ def _pdf_report(db: Database, config: Config, period: Period, path: Path) -> Non
         return fmt(value, currency).replace("₹", symbol)
 
     ink, muted, accent = colors.HexColor("#101828"), colors.HexColor("#667085"), colors.HexColor("#1f6f5c")
+    if style == "minimal":
+        accent = ink
+    header_bg = accent if style in {"color", "tables"} else None
+    header_text = colors.white if header_bg else None
+    charts = style not in {"tables", "minimal"}
     styles = getSampleStyleSheet()
     base = ParagraphStyle("finora", parent=styles["BodyText"], fontName=font, fontSize=9.4,
                           leading=14, textColor=ink, alignment=TA_LEFT, spaceAfter=4)
@@ -279,32 +287,34 @@ def _pdf_report(db: Database, config: Config, period: Period, path: Path) -> Non
         ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
         ("LEFTPADDING", (0, 0), (-1, -1), 9),
     ]))
-    story += [summary, Spacer(1, 8),
-              Paragraph("Executive summary", h2),
-              Paragraph(_executive_summary(data, money_text), base),
-              Paragraph("Category breakdown", h2)]
+    story += [summary, Spacer(1, 8)]
+    if style != "tables":
+        story += [Paragraph("Executive summary", h2),
+                  Paragraph(_executive_summary(data, money_text), base)]
 
-    chart = _chart_category(data, currency)
-    if chart:
-        story.append(Image(chart, width=165 * mm, height=None))
-
-    category_rows = [["Category", "Amount", "Share"]]
     positive = [(k, v) for k, v in data.by_category.items() if v > 0]
     positive.sort(key=lambda x: x[1], reverse=True)
     total = sum((v for _, v in positive), Decimal("0"))
-    for name, value in positive:
-        category_rows.append([name, money_text(value), f"{round(float(value / total * 100)) if total else 0}%"])
-    if len(category_rows) > 1:
-        story.append(_table(category_rows, font, bold, colors, muted))
+    if positive:
+        story += [Paragraph("Category breakdown", h2)]
+        chart = _chart_category(data, currency) if charts else None
+        if chart:
+            story.append(Image(chart, width=165 * mm, height=None))
+
+        category_rows = [["Category", "Amount", "Share"]]
+        for name, value in positive:
+            category_rows.append([name, money_text(value), f"{round(float(value / total * 100)) if total else 0}%"])
+        story.append(_table(category_rows, font, bold, colors, muted,
+                            header_bg=header_bg, header_text=header_text))
 
     if data.income_by_category:
         story += [Paragraph("Income breakdown", h2)]
         rows = [["Source", "Amount"]]
         for name, value in sorted(data.income_by_category.items(), key=lambda x: x[1], reverse=True):
             rows.append([name, money_text(value)])
-        story.append(_table(rows, font, bold, colors, muted))
+        story.append(_table(rows, font, bold, colors, muted, header_bg=header_bg, header_text=header_text))
 
-    if data.daily_expense and period.days >= 5:
+    if data.daily_expense and period.days >= 5 and charts:
         daily = _chart_daily(data, currency)
         if daily:
             story += [Paragraph("Daily trend", h2), Image(daily, width=165 * mm, height=None)]
@@ -313,7 +323,7 @@ def _pdf_report(db: Database, config: Config, period: Period, path: Path) -> Non
     rows = [["Account", "Type", "Balance"]]
     for account in db.balances():
         rows.append([account["name"], account["type"], money_text(account["balance"])])
-    story.append(_table(rows, font, bold, colors, muted))
+    story.append(_table(rows, font, bold, colors, muted, header_bg=header_bg, header_text=header_text))
 
     if period.days >= 25:
         budgets = db.get_budgets(period.end.strftime("%Y-%m"))
@@ -324,7 +334,7 @@ def _pdf_report(db: Database, config: Config, period: Period, path: Path) -> Non
                 spent = data.by_category.get(b["category"], Decimal("0"))
                 rows.append([b["category"], money_text(money(b["amount"])), money_text(spent),
                              money_text(money(b["amount"]) - spent)])
-            story.append(_table(rows, font, bold, colors, muted))
+            story.append(_table(rows, font, bold, colors, muted, header_bg=header_bg, header_text=header_text))
 
     goals = db.get_goals()
     if goals:
@@ -335,7 +345,7 @@ def _pdf_report(db: Database, config: Config, period: Period, path: Path) -> Non
             saved = money(g["saved_amount"])
             pct_value = round(float(saved / target * 100)) if target else 0
             rows.append([g["name"], money_text(saved), money_text(target), f"{pct_value}%"])
-        story.append(_table(rows, font, bold, colors, muted))
+        story.append(_table(rows, font, bold, colors, muted, header_bg=header_bg, header_text=header_text))
 
     if data.largest:
         story += [Paragraph("Largest expenses", h2)]
@@ -343,10 +353,10 @@ def _pdf_report(db: Database, config: Config, period: Period, path: Path) -> Non
         for row in data.largest:
             rows.append([str(row["occurred_at"])[:10], str(row["description"])[:48],
                          str(row.get("category") or "Uncategorised"), money_text(money(row["amount"]))])
-        story.append(_table(rows, font, bold, colors, muted))
+        story.append(_table(rows, font, bold, colors, muted, header_bg=header_bg, header_text=header_text))
 
     notes = observations(data, currency)
-    if notes:
+    if notes and style != "tables":
         story += [Paragraph("Observations", h2)]
         for note in notes:
             note = note if unicode_ok else note.replace("₹", "Rs ")
@@ -359,28 +369,34 @@ def _pdf_report(db: Database, config: Config, period: Period, path: Path) -> Non
         rows.append([str(row["occurred_at"])[:10], str(row["type"]).title(),
                      str(row["description"])[:42], str(row.get("account") or ""),
                      money_text(money(row["amount"]))])
-    story.append(_table(rows, font, bold, colors, muted))
+    story.append(_table(rows, font, bold, colors, muted, header_bg=header_bg, header_text=header_text))
     if data.count > len(recent):
         story += [Spacer(1, 4), Paragraph(f"Showing {len(recent)} of {data.count} transactions.", small)]
 
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
 
 
-def _table(rows: list[list[str]], font: str, bold: str, colors: Any, muted: Any) -> Any:
+def _table(rows: list[list[str]], font: str, bold: str, colors: Any, muted: Any,
+           header_bg: Any = None, header_text: Any = None) -> Any:
     from reportlab.lib import colors as _colors
     from reportlab.platypus import Table, TableStyle
 
-    table = Table(rows, repeatRows=1, hAlign="LEFT")
-    table.setStyle(TableStyle([
+    style = [
         ("FONTNAME", (0, 0), (-1, 0), bold), ("FONTSIZE", (0, 0), (-1, 0), 7.6),
-        ("TEXTCOLOR", (0, 0), (-1, 0), muted),
+        ("TEXTCOLOR", (0, 0), (-1, 0), header_text or muted),
         ("FONTNAME", (0, 1), (-1, -1), font), ("FONTSIZE", (0, 1), (-1, -1), 7.7),
         ("TEXTCOLOR", (0, 1), (-1, -1), _colors.HexColor("#101828")),
         ("LINEBELOW", (0, 0), (-1, -1), 0.35, _colors.HexColor("#EAECF0")),
         ("LINEBELOW", (0, 0), (-1, 0), 0.7, _colors.HexColor("#D0D5DD")),
         ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ("LEFTPADDING", (0, 0), (-1, -1), 3), ("RIGHTPADDING", (0, 0), (-1, -1), 3),
-    ]))
+    ]
+    if header_bg is not None:
+        style.append(("BACKGROUND", (0, 0), (-1, 0), header_bg))
+        style.append(("TOPPADDING", (0, 0), (-1, 0), 6))
+        style.append(("BOTTOMPADDING", (0, 0), (-1, 0), 6))
+    table = Table(rows, repeatRows=1, hAlign="LEFT")
+    table.setStyle(TableStyle(style))
     return table
 
 

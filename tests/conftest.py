@@ -44,6 +44,7 @@ def make_config(tmp_path: Path, **overrides) -> Config:
         enable_reactions=False,
         enable_ai_parse=False,
         default_account="Cash",
+        fx_refresh=False,
     )
     return replace(config, **overrides)
 

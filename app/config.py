@@ -114,6 +114,7 @@ class Config:
     enable_ai_parse: bool
     default_account: str
     deepseek_reasoning_effort: str | None = None
+    fx_refresh: bool = True
 
     @property
     def pricing_configured(self) -> bool:
@@ -230,6 +231,7 @@ class Config:
             monthly_reminder=_bool("MONTHLY_REMINDER", True),
             monthly_reminder_time=_env("MONTHLY_REMINDER_TIME", "21:00"),
             enable_reactions=_bool("ENABLE_REACTIONS", True),
+            fx_refresh=_bool("FX_REFRESH", True),
             enable_ai_parse=_bool("ENABLE_AI_PARSE", True),
             default_account=_env("DEFAULT_ACCOUNT", "Cash") or "Cash",
             deepseek_reasoning_effort=effort or None,

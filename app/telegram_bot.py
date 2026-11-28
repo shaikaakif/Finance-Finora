@@ -316,11 +316,13 @@ async def deliver(target: Any, reply: AgentReply, config: Config) -> None:
     for index, chunk in enumerate(chunks):
         last = index == len(chunks) - 1
         if index == 0:
-            await target.reply_text(chunk, reply_markup=markup if last else None)
+            await target.reply_text(chunk, reply_markup=markup if last else None,
+                                    parse_mode=reply.parse_mode)
         else:
             await target.get_bot().send_message(
                 chat_id=target.chat_id, text=chunk,
                 reply_markup=markup if last else None,
+                parse_mode=reply.parse_mode,
             )
 
 

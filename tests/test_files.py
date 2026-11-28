@@ -32,6 +32,14 @@ def test_pdf_report_and_other_formats(config, db):
     assert "Groceries" in text and "Client work" in text
 
 
+def test_pdf_style_variants(config, db):
+    _seed(db)
+    period = month_period(2026, 11)
+    for style in ("color", "tables", "minimal"):
+        result = files.generate(db, config, "pdf", "report", period, style)
+        assert result.path.read_bytes()[:4] == b"%PDF"
+
+
 def test_transaction_exports_are_real(config, db):
     _seed(db)
     period = month_period(2026, 11)

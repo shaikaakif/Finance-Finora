@@ -25,6 +25,23 @@ def test_expense_with_relative_date_and_category():
     assert parsed.when == date(2026, 11, 27)
 
 
+def test_foreign_currency_and_debt_phrasing():
+    parsed = parse("Spent 20 dollars on coffee today", ACCOUNTS)
+    assert parsed is not None and parsed.currency == "USD"
+    assert parse("Spent 200 rupees on tea", ACCOUNTS).currency == "INR"
+    debt = parse("I debt 2000 today", ACCOUNTS)
+    assert debt is not None and debt.type == "expense"
+    assert debt.amount == Decimal("2000.00")
+
+
+def test_pdf_style_from_natural_language():
+    plain = classify("Create a colourful PDF report for this month", "Asia/Kolkata", ACCOUNTS)
+    assert plain.name == "file" and plain.payload["style"] == "color"
+    tables = classify("Make a PDF with only tables and less text", "Asia/Kolkata", ACCOUNTS)
+    assert tables.payload["style"] == "tables"
+    assert classify("Show this month in a table", "Asia/Kolkata", ACCOUNTS).payload["table"] is True
+
+
 def test_income_and_salary_categories():
     parsed = parse("Received 5000 from my client", ACCOUNTS)
     assert parsed is not None and parsed.type == "income"

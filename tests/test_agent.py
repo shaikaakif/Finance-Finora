@@ -26,6 +26,22 @@ def test_record_expense_income_and_balance(agent: FinoraAgent, db):
     assert "₹4,750" in balance.text
 
 
+def test_foreign_currency_is_converted_to_inr(agent: FinoraAgent, db):
+    reply = run(agent.handle(4242, "Spent 20 dollars on coffee today"))
+    assert "Expense recorded" in reply.text
+    row = db.list_transactions()[0]
+    assert Decimal(str(row["amount"])) == Decimal("1760.00")
+    assert row["description"].startswith("USD 20 at 88.00")
+
+
+def test_text_table_report(agent: FinoraAgent):
+    run(agent.handle(4242, "Spent 250 on groceries today"))
+    reply = run(agent.handle(4242, "Show this month in a table"))
+    assert reply.parse_mode == "HTML"
+    assert "<pre>" in reply.text
+    assert "Savings rate" in reply.text
+
+
 def test_transfer_clarification_then_record(agent: FinoraAgent, db):
     run(agent.handle(4242, "Create an account called Bank Account"))
     reply = run(agent.handle(4242, "Transferred 1000 to my bank account"))

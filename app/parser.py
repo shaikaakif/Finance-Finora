@@ -10,8 +10,9 @@ from typing import Any
 
 from .dates import parse_date, parse_time, today_local
 from .money import parse_amount
+from . import fx
 
-EXPENSE_VERBS = r"spent|spend|paid|pay|bought|buy|purchased|purchase|charged"
+EXPENSE_VERBS = r"spent|spend|paid|pay|bought|buy|purchased|purchase|charged|debit(?:ed)?|debts?"
 INCOME_VERBS = r"received|receive|earned|earn|got|get|credited|credit|income"
 TRANSFER_VERBS = r"transferred|transfer|moved|move"
 REFUND_WORDS = r"refund|refunded|cashback|reimbursed"
@@ -69,6 +70,7 @@ class ParsedTransaction:
     when: date | None = None
     time: str | None = None
     merchant: str | None = None
+    currency: str | None = None
     missing: list[str] | None = None
 
     def __post_init__(self) -> None:
@@ -98,6 +100,11 @@ def _clean_description(text: str) -> str:
     )
     cleaned = re.sub(r"(?:₹|\$|€|£|rs\.?|inr)\s*\d[\d,.]*(?:\s*(?:k|thousand|lakh|lac|lakhs|cr|crore))?", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\b\d[\d,.]*(?:\s*(?:k|thousand|lakh|lac|lakhs|cr|crore))?\b", " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r"\b(?:usd|inr|eur|gbp|aed|sar|jpy|cny|dollars?|euros?|pounds?|dirhams?|"
+        r"riyals?|rupees?|yen|yuan|won|baht|ringgit|rupiah|pesos?|taka)\b",
+        " ", cleaned, flags=re.IGNORECASE,
+    )
     cleaned = re.sub(r"\b(?:on|for|from|to|of|at|in|into)\b", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\b(?:my|the|a|an|some|new)\b", " ", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" .,-")
@@ -174,7 +181,8 @@ def parse(text: str, accounts: list[dict[str, Any]], tz_name: str = "Asia/Kolkat
     if amount is None:
         amount = parse_amount(raw)
     kind = "transfer" if is_transfer else "refund" if is_refund else "income" if is_income else "expense"
-    parsed = ParsedTransaction(type=kind, amount=amount, when=parse_date(raw, tz_name, base))
+    parsed = ParsedTransaction(type=kind, amount=amount, when=parse_date(raw, tz_name, base),
+                               currency=fx.detect(raw))
     parsed.time = _time_text(raw)
 
     if amount is None:

@@ -221,6 +221,64 @@ def period_text(db: Database, period: Period, currency: str = "INR",
     return "\n".join(lines)
 
 
+def _grid(headers: list[str], rows: list[list[str]], right: tuple[int, ...] = ()) -> str:
+    widths = [len(head) for head in headers]
+    for row in rows:
+        for index, cell in enumerate(row):
+            widths[index] = max(widths[index], len(str(cell)))
+    def line(values: list[str]) -> str:
+        cells = []
+        for index, value in enumerate(values):
+            text = str(value)
+            cells.append(text.rjust(widths[index]) if index in right else text.ljust(widths[index]))
+        return "  ".join(cells).rstrip()
+    return "\n".join([line(headers)] + [line(row) for row in rows])
+
+
+def table_text(db: Database, period: Period, currency: str = "INR",
+               title: str | None = None) -> str:
+    """Compact monospace tables for the Telegram text view."""
+    from html import escape
+
+    data = build(db, period)
+    heading = title or _title_for(period)
+    lines = [f"📊 {heading}", f"📅 {_range_label(period)}"]
+    if data.count == 0:
+        lines.append("")
+        lines.append("No transactions recorded in this period.")
+        return "\n".join(lines)
+
+    summary = [["Income", fmt(data.income, currency)],
+               ["Spending", fmt(data.net_expense, currency)]]
+    if data.refunds:
+        summary.insert(1, ["Refunds", fmt(data.refunds, currency)])
+    summary += [["Net", _signed(data.net, currency)],
+                ["Savings rate", f"{data.savings_rate}%"],
+                ["Transactions", str(data.count)]]
+    blocks = [("Summary", _grid(["Item", "Amount"], summary, right=(1,)))]
+
+    positive = sorted(((k, v) for k, v in data.by_category.items() if v > 0),
+                      key=lambda x: x[1], reverse=True)[:10]
+    total = sum((v for _, v in positive), Decimal("0"))
+    if positive:
+        rows = [[name, fmt(value, currency), pct(value, total)] for name, value in positive]
+        blocks.append(("Spending by category", _grid(["Category", "Amount", "Share"], rows, right=(1, 2))))
+
+    if data.income_by_category:
+        rows = [[name, fmt(value, currency)] for name, value in
+                sorted(data.income_by_category.items(), key=lambda x: x[1], reverse=True)[:8]]
+        blocks.append(("Income", _grid(["Source", "Amount"], rows, right=(1,))))
+
+    accounts = db.balances()
+    if accounts:
+        rows = [[a["name"][:18], fmt(a["balance"], currency)] for a in accounts[:10]]
+        blocks.append(("Account balances", _grid(["Account", "Balance"], rows, right=(1,))))
+
+    for name, table in blocks:
+        lines += ["", name, f"<pre>{escape(table)}</pre>"]
+    return "\n".join(lines)
+
+
 def _compress_daily(lines: list[str], currency: str = "INR") -> list[str]:
     start = lines.index("Daily spending")
     head, tail = lines[:start], lines[start + 1:]
