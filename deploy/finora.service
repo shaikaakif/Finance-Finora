@@ -1,0 +1,17 @@
+[Unit]
+Description=Finora private financial assistant
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/Finora
+ExecStart=%h/Finora/.venv/bin/python %h/Finora/main.py
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=10
+KillSignal=SIGINT
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

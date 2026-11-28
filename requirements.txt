@@ -1,0 +1,6 @@
+python-telegram-bot==22.8
+httpx==0.28.1
+reportlab==5.1.0
+openpyxl==3.1.5
+python-docx==1.2.0
+matplotlib==3.10.9
